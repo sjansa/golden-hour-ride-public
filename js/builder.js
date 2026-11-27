@@ -2,11 +2,11 @@
 // Tap the map to add points; the route follows roads or trails between them and always
 // closes back to the start (dashed). Drag a point to move it, tap it to remove it.
 
-import { PROFILES, routeLeg, buildCourse, joinLegs, retraces, MAX_EXTENT } from './course.js?v=1126.2206-43cfb36';
-import { in3dep, lidarEstimate } from './lidar.js?v=1126.2206-43cfb36';
-import { listCourses, getCourse, saveCourse, deleteCourse, newId } from './store.js?v=1126.2206-43cfb36';
-import { Drawer } from '../core/drawer.js?v=1126.2206-43cfb36';
-import { ask } from '../core/ask.js?v=1126.2206-43cfb36';
+import { PROFILES, routeLeg, buildCourse, joinLegs, retraces, MAX_EXTENT } from './course.js?v=1126.2224-c718a05';
+import { in3dep, lidarEstimate } from './lidar.js?v=1126.2224-c718a05';
+import { listCourses, getCourse, saveCourse, deleteCourse, newId } from './store.js?v=1126.2224-c718a05';
+import { Drawer } from '../core/drawer.js?v=1126.2224-c718a05';
+import { ask } from '../core/ask.js?v=1126.2224-c718a05';
 
 const $ = id => document.getElementById(id);
 const L = window.L;

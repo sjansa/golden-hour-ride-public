@@ -10,11 +10,14 @@
 // pickDevice(options, extras) is requestDevice with more rows at the top of the list (the
 // Apple Watch, which is not a Bluetooth heart rate monitor); picking one resolves {extra: id}.
 
-import { Drawer } from '../core/drawer.js?v=1126.2206-43cfb36';
+import { Drawer } from '../core/drawer.js?v=1126.2224-c718a05';
 
 const cap = () => window.Capacitor;
 export const NATIVE = !!(cap() && cap().isNativePlatform && cap().isNativePlatform());
-export const hasPlugin = name => NATIVE && !!cap().PluginHeaders?.some(h => h.name === name);
+// The app's own plugins (ios/App/App) are registered after the page's plugin list is made, so they are not
+// in Capacitor.PluginHeaders; calls to them still work. In the app they are always there.
+const OURS = ['BLE', 'Watch', 'Screen'];
+export const hasPlugin = name => NATIVE && (OURS.includes(name) || !!cap().PluginHeaders?.some(h => h.name === name));
 export const native = (plugin, method, args = {}) => cap().nativePromise(plugin, method, args);
 export const onNative = (plugin, event, f) => cap().nativeCallback(plugin, 'addListener', { eventName: event }, d => d && f(d));
 

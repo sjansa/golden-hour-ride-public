@@ -10,10 +10,10 @@
 // assembleCourse and the geometry helpers have no browser dependencies (tests run them in
 // Node); the downloads use fetch, and the terrain tiles need createImageBitmap.
 
-import { buildTerrain, DEM_UNIT } from '../core/build.js?v=1126.2206-43cfb36';
-import { Grid, localFrame, llToEnu, enuToLat, enuToLon } from '../core/terrain.js?v=1126.2206-43cfb36';
-import { in3dep, lidarHeights } from './lidar.js?v=1126.2206-43cfb36';
-import { decodeTile, ringArea } from './mvt.js?v=1126.2206-43cfb36';
+import { buildTerrain, DEM_UNIT } from '../core/build.js?v=1126.2224-c718a05';
+import { Grid, localFrame, llToEnu, enuToLat, enuToLon } from '../core/terrain.js?v=1126.2224-c718a05';
+import { in3dep, lidarHeights } from './lidar.js?v=1126.2224-c718a05';
+import { decodeTile, ringArea } from './mvt.js?v=1126.2224-c718a05';
 
 export const PROFILES = {
   bike: { name: 'Roads and cycleways', url: 'https://routing.openstreetmap.de/routed-bike/route/v1/driving/' },

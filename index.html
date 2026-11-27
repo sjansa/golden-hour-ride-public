@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Golden Hour Ride</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b0a09; overflow: hidden; }
@@ -16,20 +16,6 @@
   #hud b { display: block; font-size: 30px; font-weight: 300; letter-spacing: -.01em; }
   #hud span { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; opacity: .75; }
   #hud div[hidden] { display: none; }
-  /* heart rate zone: five short bars under the number, the current one lit in its colour */
-  #h-zbar { display: flex; gap: 3px; margin-top: 5px; }
-  #h-zbar i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255,255,255,.22); }
-  #h-zbar i.on { background: var(--z); box-shadow: 0 0 8px var(--z); }
-  @media (max-width: 700px) {
-    #hud { left: 14px; right: 14px; bottom: 16px; gap: 10px 18px; flex-wrap: wrap; }
-    #hud div { min-width: 56px; }
-    #hud b { font-size: 24px; }
-    #ctl { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 130px); }
-  }
-  /* on a TV (the phone mirrored over AirPlay, or a cable) the phone-sized numbers and buttons fill too much of the picture */
-  body.big #hud { zoom: .55; }
-  body.big #ctl, body.big #place, body.big #credit { zoom: .7; }
-  body.big #menu, body.big #help, body.big #log, body.big #done, body.big #blepick { zoom: .8; }
   /* top left: where you are. top right: trainer, voice and the menu. everything else lives in the menu. */
   #place { position: fixed; top: 18px; left: 18px; }
   #places { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
@@ -93,6 +79,27 @@
   body.clean #hud, body.clean #ctl, body.clean #place, body.clean #menu, body.clean #help, body.clean #log, body.clean #credit { display: none; }
   body.clean { cursor: none; }
   #credit { position: fixed; right: 14px; bottom: 10px; font-size: 10px; letter-spacing: .04em; opacity: .7; text-shadow: 0 1px 6px rgba(0,0,0,.7); max-width: 46vw; text-align: right; }
+  /* heart rate zone: five short bars under the number, the current one lit in its colour */
+  #h-zbar { display: flex; gap: 3px; margin-top: 5px; }
+  #h-zbar i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255,255,255,.22); }
+  #h-zbar i.on { background: var(--z); box-shadow: 0 0 8px var(--z); }
+  @media (max-width: 700px) {
+    #hud { left: 14px; right: 14px; bottom: 16px; gap: 10px 18px; flex-wrap: wrap; }
+    #hud div { min-width: 56px; }
+    #hud b { font-size: 24px; }
+    #ctl { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 130px); }
+  }
+  /* on a TV (the phone mirrored over AirPlay, or a cable) the phone-sized numbers and buttons fill too much of the picture */
+  /* phones: keep clear of the notch, the island and the home bar */
+  #place { top: max(18px, env(safe-area-inset-top), var(--sat, 0px)); left: max(18px, env(safe-area-inset-left), var(--sal, 0px)); }
+  #ctl { top: max(18px, env(safe-area-inset-top), var(--sat, 0px)); right: max(18px, env(safe-area-inset-right), var(--sar, 0px)); }
+  #menu, #help, #log { top: calc(max(18px, env(safe-area-inset-top), var(--sat, 0px)) + 44px); right: max(18px, env(safe-area-inset-right), var(--sar, 0px)); }
+  #hud { left: max(30px, env(safe-area-inset-left), var(--sal, 0px)); bottom: max(26px, env(safe-area-inset-bottom), var(--sab, 0px)); }
+  #credit { right: max(14px, env(safe-area-inset-right), var(--sar, 0px)); bottom: max(10px, env(safe-area-inset-bottom), var(--sab, 0px)); }
+  @media (max-width: 700px) { #hud { left: max(14px, env(safe-area-inset-left), var(--sal, 0px)); bottom: max(16px, env(safe-area-inset-bottom), var(--sab, 0px)); } }
+  body.big #hud { zoom: .55; }
+  body.big #ctl, body.big #place, body.big #credit { zoom: .7; }
+  body.big #menu, body.big #help, body.big #log, body.big #done, body.big #blepick { zoom: .8; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -191,9 +198,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { localFrame, enuToLat, enuToLon } from './core/terrain.js?v=1126.2206-43cfb36';
-import { getCourse, listCourses } from './js/store.js?v=1126.2206-43cfb36';
-import { NATIVE, hasPlugin, native, onNative, pickDevice } from './js/ble.js?v=1126.2206-43cfb36';
+import { localFrame, enuToLat, enuToLon } from './core/terrain.js?v=1126.2224-c718a05';
+import { getCourse, listCourses } from './js/store.js?v=1126.2224-c718a05';
+import { NATIVE, hasPlugin, native, onNative, pickDevice } from './js/ble.js?v=1126.2224-c718a05';
 
 const V3 = THREE.Vector3;
 const $ = id => document.getElementById(id);
@@ -1886,7 +1893,9 @@ if (NATIVE) $('help-ride').innerHTML = 'Tap <b>Connect trainer</b> and pedal. Wi
   const big = on => document.body.classList.toggle('big', q === null ? !!on : q !== '0');
   big(false);
   if (hasPlugin('Screen')) {
-    native('Screen', 'status').then(s => big(s.external)).catch(() => {});
+    const insets = s => { const r = document.documentElement.style; for (const k of ['top', 'right', 'bottom', 'left']) r.setProperty('--sa' + k[0], (s.insets?.[k] || 0) + 'px'); };
+    const ask = () => native('Screen', 'status').then(s => { big(s.external); insets(s); }).catch(() => {});
+    ask(); addEventListener('resize', () => setTimeout(ask, 300));
     onNative('Screen', 'change', s => big(s.external));
   }
 }
