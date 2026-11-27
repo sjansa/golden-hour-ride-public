@@ -14,9 +14,9 @@
 // caller passes that radius; nearGrid() pieces the tiles in hand into one grid
 // of that radius around the viewer, filling any gap from the 10 m map.
 
-import { Grid } from './terrain.js?v=1126.1931-6182d8b';
+import { Grid } from './terrain.js?v=1126.2206-43cfb36';
 import { decodeLerc1 } from './lerc1.js';
-import { getFile, putFile, delFile } from './store.js?v=1126.1931-6182d8b';
+import { getFile, putFile, delFile } from './store.js?v=1126.2206-43cfb36';
 
 const URL3DEP = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage';
 export const ATTRIBUTION = '1 m terrain: USGS 3D Elevation Program.';

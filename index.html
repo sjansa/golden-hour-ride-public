@@ -15,6 +15,21 @@
   #hud div { text-align: left; min-width: 70px; }
   #hud b { display: block; font-size: 30px; font-weight: 300; letter-spacing: -.01em; }
   #hud span { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; opacity: .75; }
+  #hud div[hidden] { display: none; }
+  /* heart rate zone: five short bars under the number, the current one lit in its colour */
+  #h-zbar { display: flex; gap: 3px; margin-top: 5px; }
+  #h-zbar i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255,255,255,.22); }
+  #h-zbar i.on { background: var(--z); box-shadow: 0 0 8px var(--z); }
+  @media (max-width: 700px) {
+    #hud { left: 14px; right: 14px; bottom: 16px; gap: 10px 18px; flex-wrap: wrap; }
+    #hud div { min-width: 56px; }
+    #hud b { font-size: 24px; }
+    #ctl { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 130px); }
+  }
+  /* on a TV (the phone mirrored over AirPlay, or a cable) the phone-sized numbers and buttons fill too much of the picture */
+  body.big #hud { zoom: .55; }
+  body.big #ctl, body.big #place, body.big #credit { zoom: .7; }
+  body.big #menu, body.big #help, body.big #log, body.big #done, body.big #blepick { zoom: .8; }
   /* top left: where you are. top right: trainer, voice and the menu. everything else lives in the menu. */
   #place { position: fixed; top: 18px; left: 18px; }
   #places { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
@@ -25,6 +40,7 @@
     border-radius: 999px; padding: 7px 13px; cursor: pointer; backdrop-filter: blur(6px); white-space: nowrap; }
   #place button:hover, #ctl button:hover, #menu button:hover { background: rgba(20,16,12,.7); }
   #place button.on, #ctl button.on, #menu button.on { background: rgba(255,255,255,.3); border-color: #fff; }
+  #hrbtn.live::before { content: "♥"; margin-right: 6px; color: #ff6b5e; }
   #bt.live::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #6fd6ae; vertical-align: 1px; }
   #menubtn { min-width: 38px; padding-left: 0; padding-right: 0; font-size: 14px; line-height: 13px; }
   #menu { position: fixed; top: 62px; right: 18px; width: 268px; max-height: calc(100vh - 90px); overflow: auto; box-sizing: border-box; padding: 14px;
@@ -35,6 +51,7 @@
   #menu .step { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   #menu .step button { min-width: 34px; padding-left: 0; padding-right: 0; }
   #menu .step input { flex: 1; min-width: 0; accent-color: #ffcf8f; }
+  #menu .step input[type=number] { font: inherit; color: #fff; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.35); border-radius: 8px; padding: 4px 6px; text-align: right; }
   #menu .acts { display: flex; flex-wrap: wrap; gap: 6px; }
   #menu #helpbtn { min-width: 32px; padding-left: 0; padding-right: 0; font-size: 13px; font-weight: 600; }
   #help { position: fixed; top: 62px; right: 18px; width: 300px; max-height: calc(100vh - 90px); overflow: auto; box-sizing: border-box; padding: 16px 18px;
@@ -92,12 +109,15 @@
   <div><b id="h-gr">0.0</b><span>gradient %</span></div>
   <div><b id="h-di">0.00</b><span>km</span></div>
   <div id="h-gear" hidden><b id="h-ge">6</b><span>gear</span></div>
+  <div id="h-heart" hidden><b id="h-hr">--</b><span id="h-zn">bpm</span><div id="h-zbar"><i></i><i></i><i></i><i></i><i></i></div></div>
+  <div><b id="h-kc">0</b><span>kcal</span></div>
 </div>
 <div id="place"><button id="course" title="Choose where to ride. Changing place reloads the ride." aria-expanded="false">Course</button>
   <div id="places" hidden><button data-p="alps">Alps</button><button data-p="leckhampton">Leckhampton Hill</button></div>
 </div>
 <div id="ctl">
   <button id="bt">Connect trainer</button>
+  <button id="hrbtn" title="A chest strap or arm band, a watch set to broadcast heart rate, or (in the iPhone app) an Apple Watch">Heart rate</button>
   <button id="voice" title="Say: rain, mist, overcast, sunny, skip, back, stop, carry on, hide or show. For a smart trainer: gear up, gear down, a gear number such as “four” or “gear four”, easier, harder, flat, full">Voice: off</button>
   <button id="menubtn" aria-label="Menu" aria-expanded="false" title="Weather, gears, hills and more (M key)">⋯</button>
 </div>
@@ -108,6 +128,7 @@
   <span id="wx"><button data-w="snow">Snow</button><button data-w="golden" class="on">Golden</button><button data-w="overcast">Overcast</button><button data-w="rain">Rain</button><button data-w="mist">Mist</button></span>
   <div class="step" id="gearrow" hidden title="Virtual gear for a smart trainer. Also the . and , keys, or say “gear up”, “gear down” or “gear four”."><button id="gless" aria-label="Gear down">−</button><span id="gval">Gear 6</span><button id="gmore" aria-label="Gear up">+</button></div>
   <div class="step" id="hills" title="How much of each hill a smart trainer makes you feel. Turn it down if the climbs are too hard; 0 % is flat."><button id="hless" aria-label="Make hills easier">−</button><span id="hval">Hills 50 %</span><button id="hmore" aria-label="Make hills harder">+</button></div>
+  <div class="step" id="maxhrrow" title="Your highest heart rate. The five zones are 50-60, 60-70, 70-80, 80-90 and over 90 % of it."><span>Max heart rate</span><input id="maxhr" type="number" min="120" max="230" step="1" inputmode="numeric" aria-label="Max heart rate" style="width:64px;flex:none"></div>
   <div class="step" id="pwrrow" title="Your power when no trainer is connected. Also the ↑ and ↓ keys."><span>Power</span><input id="pwr" type="range" min="0" max="600" step="5" value="220" aria-label="Power in watts"></div>
   <div class="acts">
     <button id="skip" title="Jump 250 m up the road (→ key; ← goes back)">Skip 250 m ›</button>
@@ -120,7 +141,9 @@
 <div id="log" hidden></div>
 <div id="help" hidden role="dialog" aria-label="Help">
   <h3>Riding</h3>
-  <p>Click <b>Connect trainer</b> and pedal. It needs Chrome or Edge. With no trainer, set your power with the slider in the menu.</p>
+  <p id="help-ride">Click <b>Connect trainer</b> and pedal. It needs Chrome or Edge. With no trainer, set your power with the slider in the menu.</p>
+  <h3>Heart rate</h3>
+  <p><b>Heart rate</b> connects a chest strap or arm band (Polar, Garmin, Wahoo and others), or a watch set to broadcast heart rate (Garmin, Polar, Coros, Suunto, Whoop). In the iPhone app it can also use an Apple Watch. The zones come from the max heart rate in the menu. Calories are worked out from your power.</p>
   <h3>Say it</h3>
   <p>Turn on <b>Voice</b>, then say:</p>
   <dl>
@@ -151,6 +174,7 @@
   <div class="stats">
     <div><b id="d-km">0.0</b><span>km</span></div><div><b id="d-time">0:00</b><span>riding time</span></div>
     <div><b id="d-pw">0</b><span>average watts</span></div><div><b id="d-up">0</b><span>metres climbed</span></div>
+    <div><b id="d-kc">0</b><span>kcal</span></div><div id="d-hrw"><b id="d-hr">–</b><span>average heart rate</span></div>
   </div>
   <div class="acts"><button id="resume">Keep riding</button><button id="again">New ride</button></div>
   <div class="acts" style="margin-top:8px"><button id="tcx" title="Saves a .tcx file of this ride. Upload it at strava.com/upload/select, or to Garmin Connect, TrainingPeaks and others.">Download for Strava</button></div>
@@ -167,8 +191,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { localFrame, enuToLat, enuToLon } from './core/terrain.js?v=1126.1931-6182d8b';
-import { getCourse, listCourses } from './js/store.js?v=1126.1931-6182d8b';
+import { localFrame, enuToLat, enuToLon } from './core/terrain.js?v=1126.2206-43cfb36';
+import { getCourse, listCourses } from './js/store.js?v=1126.2206-43cfb36';
+import { NATIVE, hasPlugin, native, onNative, pickDevice } from './js/ble.js?v=1126.2206-43cfb36';
 
 const V3 = THREE.Vector3;
 const $ = id => document.getElementById(id);
@@ -1477,7 +1502,7 @@ addEventListener('resize', () => {
 
 /* ---------- input: keys, slider, smart trainer ---------- */
 const START = COURSE === 'leckhampton' ? 850 : 0;          // Leckhampton: begin on the lane about 150 m below where the hill steepens, not out in the vale
-const st = { s: START, v: 6, power: 220, target: 220, dist: 0, trainer: false, stopped: false, time: 0, work: 0, climb: 0, track: [], sampled: -1 };
+const st = { s: START, v: 6, power: 220, target: 220, dist: 0, trainer: false, stopped: false, time: 0, work: 0, climb: 0, track: [], sampled: -1, hrSum: 0, hrN: 0, hrMax: 0 };
 window.ride = st; st.haze = hazeCol; st.built = st0;
 st.goNear = (x, z) => { let b = 0, bd = 1e12; for (let i = 0; i < N; i++) { const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < bd) { bd = d; b = i; } } st.s = Math.max(0, b * LEN / (OPEN ? N - 1 : N) - 60); return Math.round(Math.sqrt(bd)); };   // for checking: ride to the road nearest a point
 st.weather = (n, i) => setWeather(n, i);
@@ -1507,6 +1532,7 @@ const stopRide = () => {
   st.stopped = true; setMenu(false); if (isClean()) setClean(false);
   $('d-km').textContent = (st.dist / 1000).toFixed(st.dist < 99950 ? 2 : 1); $('d-time').textContent = clockTime(st.time);
   $('d-pw').textContent = st.time > 1 ? Math.round(st.work / st.time) : 0; $('d-up').textContent = Math.round(st.climb);
+  $('d-kc').textContent = Math.round(kcal()); $('d-hr').textContent = st.hrN ? Math.round(st.hrSum / st.hrN) : '–';
   $('tcx').hidden = st.track.length < 2;
   $('done').hidden = false; $('resume').focus();
   if (st.saveRide) st.saveRide();
@@ -1538,16 +1564,17 @@ const bngToLatLon = (E, N) => {
 };
 const rideFile = () => {
   const iso = t => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z'), pts = st.track, t0 = pts[0][0];
-  const body = pts.map(([t, x, y, z, d, v, w]) => {
+  const body = pts.map(([t, x, y, z, d, v, w, h]) => {
     let pos = '';
     if (real && (real.latLon || real.origin)) { const [la, lo] = real.latLon ? real.latLon(x, z) : bngToLatLon(real.origin[0] + x, real.origin[1] - z); pos = `<Position><LatitudeDegrees>${la.toFixed(6)}</LatitudeDegrees><LongitudeDegrees>${lo.toFixed(6)}</LongitudeDegrees></Position>`; }
     return `<Trackpoint><Time>${iso(t)}</Time>${pos}<AltitudeMeters>${y.toFixed(1)}</AltitudeMeters><DistanceMeters>${d.toFixed(1)}</DistanceMeters>`
-      + `<Extensions><ns3:TPX><ns3:Speed>${v.toFixed(2)}</ns3:Speed><ns3:Watts>${Math.round(w)}</ns3:Watts></ns3:TPX></Extensions></Trackpoint>`;
+      + (h ? `<HeartRateBpm><Value>${Math.round(h)}</Value></HeartRateBpm>` : '') + `<Extensions><ns3:TPX><ns3:Speed>${v.toFixed(2)}</ns3:Speed><ns3:Watts>${Math.round(w)}</ns3:Watts></ns3:TPX></Extensions></Trackpoint>`;
   }).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
 <Activities><Activity Sport="Biking"><Id>${iso(t0)}</Id>
-<Lap StartTime="${iso(t0)}"><TotalTimeSeconds>${Math.round(st.time)}</TotalTimeSeconds><DistanceMeters>${st.dist.toFixed(1)}</DistanceMeters><Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>
+<Lap StartTime="${iso(t0)}"><TotalTimeSeconds>${Math.round(st.time)}</TotalTimeSeconds><DistanceMeters>${st.dist.toFixed(1)}</DistanceMeters><Calories>${Math.round(kcal())}</Calories>`
+  + (st.hrN ? `<AverageHeartRateBpm><Value>${Math.round(st.hrSum / st.hrN)}</Value></AverageHeartRateBpm><MaximumHeartRateBpm><Value>${Math.round(st.hrMax)}</Value></MaximumHeartRateBpm>` : '') + `<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>
 <Track>
 ${body}
 </Track></Lap><Notes>Golden Hour Ride, ${MINE ? COURSE_NAME.replace(/[&<>]/g, '') : real ? 'Leckhampton Hill' : 'the valley'}</Notes></Activity></Activities>
@@ -1565,7 +1592,7 @@ $('tcx').addEventListener('click', () => {
 const resumeRide = () => { st.stopped = false; $('done').hidden = true; if (st.v < 3) st.v = 3; };
 $('stop').addEventListener('click', stopRide);
 $('resume').addEventListener('click', resumeRide);
-$('again').addEventListener('click', () => { if (st.newRide) st.newRide(); st.dist = st.time = st.work = st.climb = 0; st.track = []; st.sampled = -1; resumeRide(); });
+$('again').addEventListener('click', () => { if (st.newRide) st.newRide(); st.dist = st.time = st.work = st.climb = st.hrSum = st.hrN = st.hrMax = 0; st.track = []; st.sampled = -1; resumeRide(); });
 // the menu: one button, the M key, and a click on the scenery closes it. The ride log shares its corner, so only one is open.
 const setMenu = open => {
   $('menu').hidden = !open; $('menubtn').classList.toggle('on', open); $('menubtn').textContent = open ? '✕' : '⋯'; $('menubtn').setAttribute('aria-expanded', open);
@@ -1742,6 +1769,127 @@ $('bt').addEventListener('click', async () => {
 });
 btLabel();
 setHills(HILLS * 100);
+
+/* ---------- heart rate ----------
+   Any Bluetooth heart rate monitor (the standard Heart Rate service): chest straps and arm bands, and watches
+   set to broadcast heart rate (Garmin, Polar, Coros, Suunto, Whoop). In the iPhone app also an Apple Watch,
+   which does not broadcast: the ride's Watch app runs a workout and sends its readings (ios/App/Watch).
+   Zones are shares of your max heart rate; calories come from the work done on the pedals
+   (about 24 % of the energy you burn reaches them, so 1 kJ of work is close to 1 kcal). */
+const kcal = () => st.work / 4184 / 0.24;
+const HR_KEY = 'golden-hour-ride-hr', MAXHR_KEY = 'golden-hour-ride-maxhr';
+const heart = { bpm: 0, at: 0, src: null, dev: null, known: null, tries: 0, busy: false };
+st.heart = heart;
+let MAXHR = (() => { try { const n = +localStorage.getItem(MAXHR_KEY); return n >= 120 && n <= 230 ? n : 185; } catch { return 185; } })();
+$('maxhr').value = MAXHR;
+$('maxhr').addEventListener('change', e => {
+  const n = Math.round(+e.target.value);
+  if (n >= 120 && n <= 230) { MAXHR = n; try { localStorage.setItem(MAXHR_KEY, String(n)); } catch {} }
+  e.target.value = MAXHR;
+});
+const ZONE_COL = ['#aab4bf', '#5fb0ff', '#6fd36f', '#ffad42', '#ff5a4e'];
+const heartNow = () => heart.bpm > 0 && performance.now() - heart.at < 10000 ? heart.bpm : 0;   // a reading older than 10 s does not count
+const zoneOf = bpm => Math.max(1, Math.min(5, Math.floor(bpm / MAXHR * 10) - 4));   // under 60 % zone 1 ... 90 % and over zone 5
+st.setHeart = bpm => { heart.bpm = bpm; heart.at = performance.now(); };             // for testing without a monitor
+function showHeart() {
+  const on = !!heart.src || heartNow() > 0;
+  $('h-heart').hidden = !on; $('maxhrrow').hidden = !on;
+  if (!on) return;
+  const b = heartNow(), z = b ? zoneOf(b) : 0;
+  $('h-hr').textContent = b ? Math.round(b) : '--';
+  $('h-zn').textContent = b ? 'bpm · zone ' + z : 'bpm';
+  [...$('h-zbar').children].forEach((el, i) => { el.classList.toggle('on', i + 1 === z); el.style.setProperty('--z', ZONE_COL[i]); });
+}
+const hrLabel = (t) => {
+  $('hrbtn').classList.toggle('live', !!heart.src);
+  $('hrbtn').textContent = t || (heart.src === 'watch' ? 'Heart rate: Watch' : heart.src ? 'Heart rate: on' : heart.known ? 'Reconnect heart rate' : 'Heart rate');
+};
+// Heart Rate Measurement: flags, then the rate as 8 or 16 bits. A strap that says it has lost skin contact reads nothing.
+const onHeart = e => {
+  const d = e.target.value, f = d.getUint8(0), bpm = f & 1 ? d.getUint16(1, true) : d.getUint8(1);
+  if ((f & 6) === 4) return;
+  if (bpm > 25 && bpm < 250) { heart.bpm = bpm; heart.at = performance.now(); }
+};
+async function useStrap(dev) {
+  let server;
+  try { server = await within(dev.gatt.connect(), 10000); }
+  catch (err) { try { dev.gatt.disconnect(); } catch {} throw err; }
+  const ch = await (await server.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
+  ch.addEventListener('characteristicvaluechanged', onHeart);
+  await ch.startNotifications();
+  if (!watched.has(dev)) {
+    watched.add(dev);
+    dev.addEventListener('gattserverdisconnected', () => { if (heart.dev !== dev) return; heart.dev = heart.src = null; hrLabel(); rejoinStrap(dev); });
+  }
+  if (heart.src === 'watch') native('Watch', 'stop').catch(() => {});
+  Object.assign(heart, { dev, known: dev, src: 'ble', tries: 0 });
+  $('hrbtn').title = dev.name || '';
+  try { localStorage.setItem(HR_KEY, JSON.stringify({ id: dev.id, name: dev.name || '' })); } catch {}
+  hrLabel();
+}
+async function rejoinStrap(dev) {
+  while (!heart.src && heart.known === dev && heart.tries < 6) {
+    heart.tries++; hrLabel('Reconnecting…');
+    await new Promise(r => setTimeout(r, 2500));
+    if (heart.src || heart.known !== dev) return;
+    try { await useStrap(dev); return; } catch {}
+  }
+  hrLabel();
+}
+// Apple Watch (iPhone app only): opens the Watch app, which starts an indoor cycling workout
+const WATCH = hasPlugin('Watch');
+if (WATCH) {
+  onNative('Watch', 'beat', m => {
+    if (heart.src === 'ble') return;
+    if (m.bpm > 25) { heart.bpm = m.bpm; heart.at = performance.now(); }
+    if (m.running && heart.src !== 'watch') { heart.src = 'watch'; hrLabel(); }
+  });
+  onNative('Watch', 'state', m => { if (!m.running && heart.src === 'watch') { heart.src = null; hrLabel(); } });
+}
+async function useWatch() {
+  if (heart.dev) { const d = heart.dev; heart.known = heart.dev = null; try { d.gatt.disconnect(); } catch {} }
+  hrLabel('Starting on Watch…');
+  try { await native('Watch', 'start'); heart.src = 'watch'; hrLabel(); }
+  catch (err) { heart.src = null; hrLabel(); alert(err.message || String(err)); }
+}
+$('hrbtn').addEventListener('click', async () => {
+  if (heart.busy) return;
+  if (!navigator.bluetooth && !WATCH) { hrLabel('Needs Chrome or Edge'); return; }
+  heart.busy = true; heart.tries = 99;
+  try {
+    // the monitor used last, if it is still allowed and answers
+    if (!heart.src && navigator.bluetooth?.getDevices) {
+      let last = null; try { last = JSON.parse(localStorage.getItem(HR_KEY)); } catch {}
+      if (last) {
+        const dev = (await navigator.bluetooth.getDevices().catch(() => [])).find(d => d.id === last.id);
+        if (dev) { hrLabel('Reconnecting…'); try { await useStrap(dev); return; } catch {} }
+      }
+    }
+    hrLabel();
+    const want = { filters: [{ services: ['heart_rate'] }], title: 'Heart rate' };
+    let extras = [];
+    if (WATCH) { const w = await native('Watch', 'status').catch(() => ({})); if (w.paired) extras = [{ id: 'watch', name: 'Apple Watch', note: 'starts a workout on your Watch' }]; }
+    const pick = NATIVE ? await pickDevice(want, extras) : await navigator.bluetooth.requestDevice(want);
+    if (pick.extra === 'watch') { await useWatch(); return; }
+    hrLabel('Connecting…');
+    if (heart.dev && heart.dev !== pick) { const old = heart.dev; heart.known = pick; heart.dev = null; try { old.gatt.disconnect(); } catch {} }
+    await useStrap(pick);
+  } catch (err) { hrLabel(); }
+  finally { heart.busy = false; }
+});
+hrLabel();
+if (NATIVE) $('help-ride').innerHTML = 'Tap <b>Connect trainer</b> and pedal. With no trainer, set your power with the slider in the menu.';
+
+// a TV: the iPhone app mirrored to an Apple TV or a display on a cable (?big=1 or ?big=0 to try it either way)
+{
+  const q = new URLSearchParams(location.search).get('big');
+  const big = on => document.body.classList.toggle('big', q === null ? !!on : q !== '0');
+  big(false);
+  if (hasPlugin('Screen')) {
+    native('Screen', 'status').then(s => big(s.external)).catch(() => {});
+    onNative('Screen', 'change', s => big(s.external));
+  }
+}
 
 /* ---------- handlebar controller (Bluetooth) ----------
    Two kinds connect here. Zwift Ride handlebars talk to the ride directly: after a "RideOn" greeting they send
@@ -2021,7 +2169,8 @@ function tick() {
   else {
     st.dist += st.v * dt; st.time += dt; st.work += st.power * dt; if (pose.t.y > 0) st.climb += pose.t.y * st.v * dt;
     if (st.time - st.sampled >= 1 && st.track.length < 43200) {          // one point a second for the ride file, up to twelve hours
-      st.sampled = st.time; st.track.push([Date.now(), pose.p.x, pose.p.y, pose.p.z, st.dist, st.v, st.power]);
+      st.sampled = st.time; st.track.push([Date.now(), pose.p.x, pose.p.y, pose.p.z, st.dist, st.v, st.power, heartNow()]);
+      const h = heartNow(); if (h) { st.hrSum += h; st.hrN++; st.hrMax = Math.max(st.hrMax, h); }
     }
   }
   st.s = (st.s + st.v * dt) % LAP;
@@ -2077,6 +2226,8 @@ function tick() {
     $('h-sp').textContent = (st.v * 3.6).toFixed(1);
     $('h-gr').textContent = (grade >= 0 ? '+' : '') + grade.toFixed(1);
     $('h-di').textContent = (st.dist / 1000).toFixed(2);
+    $('h-kc').textContent = Math.round(kcal());
+    showHeart();
     $('h-gear').hidden = $('gearrow').hidden = !bike.point; // gears only mean something while a trainer is taking the gradient
     $('pwrrow').hidden = !!bike.dev;                        // and the power slider only while there is no trainer to read
   }
