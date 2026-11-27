@@ -2,11 +2,11 @@
 // Tap the map to add points; the route follows roads or trails between them and always
 // closes back to the start (dashed). Drag a point to move it, tap it to remove it.
 
-import { PROFILES, routeLeg, buildCourse, joinLegs, MAX_EXTENT } from './course.js?v=1126.1752-0e9f295';
-import { in3dep, lidarEstimate } from './lidar.js?v=1126.1752-0e9f295';
-import { listCourses, getCourse, saveCourse, deleteCourse, newId } from './store.js?v=1126.1752-0e9f295';
-import { Drawer } from '../core/drawer.js?v=1126.1752-0e9f295';
-import { ask } from '../core/ask.js?v=1126.1752-0e9f295';
+import { PROFILES, routeLeg, buildCourse, joinLegs, retraces, MAX_EXTENT } from './course.js?v=1126.1931-6182d8b';
+import { in3dep, lidarEstimate } from './lidar.js?v=1126.1931-6182d8b';
+import { listCourses, getCourse, saveCourse, deleteCourse, newId } from './store.js?v=1126.1931-6182d8b';
+import { Drawer } from '../core/drawer.js?v=1126.1931-6182d8b';
+import { ask } from '../core/ask.js?v=1126.1931-6182d8b';
 
 const $ = id => document.getElementById(id);
 const L = window.L;
@@ -50,7 +50,7 @@ $('find').addEventListener('submit', async e => {
 });
 
 // ---------------------------------------------------------------- state
-const S = { wps: [], profile: 'bike', legs: [], km: 0, editing: null, busy: false };
+const S = { wps: [], profile: 'bike', legs: [], km: 0, open: false, editing: null, busy: false };
 const undo = [];
 const markers = L.layerGroup().addTo(map), lines = L.layerGroup().addTo(map);
 let hintTimer = 0;
@@ -97,7 +97,7 @@ function drawMarkers() {
 let gen = 0;
 async function route() {
   const my = ++gen, w = S.wps, n = w.length;
-  S.legs = []; lines.clearLayers(); updateBar();
+  S.legs = []; S.open = false; lines.clearLayers(); updateBar();
   if (n < 2) { idleHint(); return; }
   const pairs = [];
   for (let i = 0; i + 1 < n; i++) pairs.push([w[i], w[i + 1], false]);
@@ -110,6 +110,8 @@ async function route() {
     if (my !== gen) return;
   }
   S.legs = legs;
+  const out = legs.filter(l => !l.back), back = legs.filter(l => l.back);
+  S.open = retraces(joinLegs(out), joinLegs(back));
   for (const l of legs) lines.addLayer(L.polyline(l.pts, l.back ? { color: '#e2773a', weight: 4, opacity: 0.85, dashArray: '6 8', interactive: false } : { color: '#e2773a', weight: 5, opacity: 0.95, interactive: false }));
   idleHint();
   updateBar();
@@ -124,8 +126,8 @@ async function route() {
 }
 
 function updateBar() {
-  S.km = S.legs.reduce((s, l) => s + l.m, 0) / 1000;
-  $('dist').textContent = S.legs.length ? `${S.km.toFixed(1)} km loop` : S.wps.length ? 'Add another point' : 'No route yet';
+  S.km = S.legs.reduce((s, l) => s + (S.open ? (l.back ? 0 : 2 * l.m) : l.m), 0) / 1000;
+  $('dist').textContent = S.legs.length ? `${S.km.toFixed(1)} km ${S.open ? 'out and back' : 'loop'}` : S.wps.length ? 'Add another point' : 'No route yet';
   const ok = S.legs.length > 0 && !S.busy;
   $('buildbtn').disabled = $('build2').disabled = !ok;
   $('undo').disabled = !undo.length || S.busy;
@@ -151,26 +153,26 @@ $('dist').onclick = () => drawer.open(0);
 
 // ---------------------------------------------------------------- build
 // "Loop from Leckhampton": the village or suburb at the start, or nothing if the lookup fails
-async function placeName([lat, lon]) {
+async function placeName([lat, lon], open) {
   try {
     const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=14&lat=${lat}&lon=${lon}`);
     const a = (await r.json()).address || {};
     const p = a.village || a.suburb || a.town || a.hamlet || a.city_district || a.city || a.county;
-    return p ? `Loop from ${p}` : '';
+    return p ? `${open ? 'Out and back from' : 'Loop from'} ${p}` : '';
   } catch { return ''; }
 }
 const rideUrl = id => `index.html?course=my:${encodeURIComponent(id)}`;
 async function build() {
   if (!S.legs.length || S.busy) return;
   drawer.open(0);
-  const name = $('name').value.trim() || await placeName(S.wps[0]);
+  const name = $('name').value.trim() || await placeName(S.wps[0], S.open);
   S.busy = true; updateBar();
   $('progwrap').hidden = false;
   const bar = $('prog').firstElementChild, msg = $('progmsg');
   try {
     const course = await buildCourse({ name, legs: S.legs, profile: S.profile }, (f, m) => { bar.style.width = `${Math.round(f * 100)}%`; msg.textContent = m; });
     course.waypoints = S.wps;
-    if (!course.name) course.name = `${course.km.toFixed(1)} km loop`;
+    if (!course.name) course.name = `${course.km.toFixed(1)} km ${course.open ? 'out and back' : 'loop'}`;
     const id = S.editing || newId();
     await saveCourse(id, course);
     S.editing = id; $('name').value = course.name;
@@ -190,7 +192,7 @@ $('buildbtn').onclick = build;
 $('build2').onclick = build;
 
 // ---------------------------------------------------------------- saved courses
-const fmt = c => `${(c.km || 0).toFixed(1)} km · ${c.climb ?? '?'} m up · ${PROFILES[c.profile]?.name || ''}`;
+const fmt = c => `${(c.km || 0).toFixed(1)} km${c.open ? ' out and back' : ''} · ${c.climb ?? '?'} m up · ${PROFILES[c.profile]?.name || ''}`;
 async function showSaved() {
   const list = await listCourses(), ul = $('saved');
   ul.textContent = '';

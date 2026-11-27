@@ -9,8 +9,8 @@
 // surface is the flattest spot across the road within 7 m of the mapped line
 // (the line is often a few metres off, and the lidar sees verges, walls and cuttings).
 
-import { in3dep, tilesFor, ensureTiles, nearGrid, TILE_BYTES } from '../core/near.js?v=1126.1752-0e9f295';
-import { enuToLat, enuToLon } from '../core/terrain.js?v=1126.1752-0e9f295';
+import { in3dep, tilesFor, ensureTiles, nearGrid, TILE_BYTES } from '../core/near.js?v=1126.1931-6182d8b';
+import { enuToLat, enuToLon } from '../core/terrain.js?v=1126.1931-6182d8b';
 
 export { in3dep };
 const CHUNK = 100;                 // road points per stretch (500 m at 5 m)

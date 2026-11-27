@@ -167,8 +167,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { localFrame, enuToLat, enuToLon } from './core/terrain.js?v=1126.1752-0e9f295';
-import { getCourse, listCourses } from './js/store.js?v=1126.1752-0e9f295';
+import { localFrame, enuToLat, enuToLon } from './core/terrain.js?v=1126.1931-6182d8b';
+import { getCourse, listCourses } from './js/store.js?v=1126.1931-6182d8b';
 
 const V3 = THREE.Vector3;
 const $ = id => document.getElementById(id);
@@ -356,15 +356,49 @@ else for (let i = 0; i < 22; i++) {
   const r = 430 + 110 * Math.sin(a * 3 + 0.6) + 60 * Math.sin(a * 5 + 2.1);
   ctrl.push(new V3(Math.cos(a) * r, 40 + 16 * Math.sin(a * 2 + 1) + 4 * Math.sin(a * 5), Math.sin(a) * r));
 }
-const curve = new THREE.CatmullRomCurve3(ctrl, true, 'centripetal');
+// An out-and-back course (real.open, drawn up a road and back down it) is an open line: the ride goes up it, turns
+// round across the road at the end, comes back down and turns round again at the start. Its lap is twice the road
+// and the two U-turns. A loop's lap is the road.
+const OPEN = !!(real && real.open);
+const EXT = OPEN ? 4 : 0;               // an open road's asphalt runs on 4 m past each turning point
+if (OPEN) {
+  const ext = (a, b) => { const d = new V3().subVectors(a, b); d.y = 0; d.setLength(EXT); return a.clone().add(d); };
+  ctrl.push(ext(ctrl.at(-1), ctrl.at(-2))); ctrl.unshift(ext(ctrl[0], ctrl[1]));
+}
+const curve = new THREE.CatmullRomCurve3(ctrl, !OPEN, 'centripetal');
 curve.arcLengthDivisions = Math.max(4000, ctrl.length * 12);
 const LEN = curve.getLength();
 const N = Math.floor(LEN / 1.5);
-const P = curve.getSpacedPoints(N).slice(0, N);
-const T = P.map((_, i) => new V3().subVectors(P[(i + 1) % N], P[(i - 1 + N) % N]).normalize());
+const P = OPEN ? curve.getSpacedPoints(N - 1) : curve.getSpacedPoints(N).slice(0, N);
+const T = OPEN ? P.map((_, i) => new V3().subVectors(P[Math.min(N - 1, i + 1)], P[Math.max(0, i - 1)]).normalize())
+  : P.map((_, i) => new V3().subVectors(P[(i + 1) % N], P[(i - 1 + N) % N]).normalize());
 const R = T.map(t => new V3(-t.z, 0, t.x).normalize());
+const UTURN = Math.PI * 1.75;          // half a circle from one lane to the other (the rider keeps 1.75 m off the middle)
+const RUN = LEN - 2 * EXT, LAP = OPEN ? 2 * RUN + 2 * UTURN : LEN;
+const turnT = new V3(), turnR = new V3();
+function along(u, back, out) {          // open line: u metres up it from the first turning point, facing up it or (back) down it
+  const f = Math.min(N - 1 - 1e-6, Math.max(0, (u + EXT) / LEN * (N - 1))), i = Math.floor(f), k = f - i;
+  out.p.lerpVectors(P[i], P[i + 1], k);
+  out.t.lerpVectors(T[i], T[i + 1], k).normalize();
+  if (back) out.t.negate();
+  out.r.set(-out.t.z, 0, out.t.x).normalize();
+}
+function uturn(u, back, a, out) {       // turning round the point u up the line: the heading swings through half a circle
+  along(u, back, out);
+  turnT.copy(out.t); turnR.copy(out.r);
+  out.t.copy(turnT).multiplyScalar(Math.cos(a * Math.PI)).addScaledVector(turnR, Math.sin(a * Math.PI)).normalize();
+  out.r.set(-out.t.z, 0, out.t.x).normalize();
+}
 
 function at(s, out) {
+  if (OPEN) {
+    s = ((s % LAP) + LAP) % LAP;
+    if (s < RUN) along(s, false, out);
+    else if (s < RUN + UTURN) uturn(RUN, false, (s - RUN) / UTURN, out);
+    else if (s < 2 * RUN + UTURN) along(2 * RUN + UTURN - s, true, out);
+    else uturn(0, true, (s - 2 * RUN - UTURN) / UTURN, out);
+    return out;
+  }
   const f = (((s % LEN) + LEN) % LEN) / LEN * N;
   const i = Math.floor(f) % N, j = (i + 1) % N, k = f - Math.floor(f);
   out.p.lerpVectors(P[i], P[j], k);
@@ -373,6 +407,10 @@ function at(s, out) {
   return out;
 }
 const mkPose = () => ({ p: new V3(), t: new V3(), r: new V3() });
+function toTurn(s) {                    // open road: metres to the next U-turn (0 while in one)
+  s = ((s % LAP) + LAP) % LAP;
+  return s < RUN ? RUN - s : s < RUN + UTURN ? 0 : s < 2 * RUN + UTURN ? 2 * RUN + UTURN - s : 0;
+}
 
 // Spatial hash so "how far is this point from the road" is cheap.
 const CELL = 64, grid = new Map(), gkey = (cx, cz) => cx * 4096 + cz;
@@ -505,12 +543,13 @@ scene.add(terrain);
 /* ---------- road ---------- */
 const TILES = Math.round(LEN / 12);
 function strip(offA, dyA, offB, dyB, uA, uB, vTiles) {
-  const pos = new Float32Array((N + 1) * 6), uv = new Float32Array((N + 1) * 4), idx = new Uint32Array(N * 6);
-  for (let i = 0; i <= N; i++) {
+  const M = OPEN ? N - 1 : N;          // a loop's strip closes on itself; an open road's stops at its end
+  const pos = new Float32Array((M + 1) * 6), uv = new Float32Array((M + 1) * 4), idx = new Uint32Array(M * 6);
+  for (let i = 0; i <= M; i++) {
     const j = i % N, p = P[j], r = R[j];
     pos.set([p.x + r.x * offA, p.y + dyA, p.z + r.z * offA, p.x + r.x * offB, p.y + dyB, p.z + r.z * offB], i * 6);
     uv.set([uA, i / N * vTiles, uB, i / N * vTiles], i * 4);
-    if (i < N) idx.set([2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2], i * 6);
+    if (i < M) idx.set([2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2], i * 6);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -1440,9 +1479,9 @@ addEventListener('resize', () => {
 const START = COURSE === 'leckhampton' ? 850 : 0;          // Leckhampton: begin on the lane about 150 m below where the hill steepens, not out in the vale
 const st = { s: START, v: 6, power: 220, target: 220, dist: 0, trainer: false, stopped: false, time: 0, work: 0, climb: 0, track: [], sampled: -1 };
 window.ride = st; st.haze = hazeCol; st.built = st0;
-st.goNear = (x, z) => { let b = 0, bd = 1e12; for (let i = 0; i < N; i++) { const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < bd) { bd = d; b = i; } } st.s = Math.max(0, b * LEN / N - 60); return Math.round(Math.sqrt(bd)); };   // for checking: ride to the road nearest a point
+st.goNear = (x, z) => { let b = 0, bd = 1e12; for (let i = 0; i < N; i++) { const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < bd) { bd = d; b = i; } } st.s = Math.max(0, b * LEN / (OPEN ? N - 1 : N) - 60); return Math.round(Math.sqrt(bd)); };   // for checking: ride to the road nearest a point
 st.weather = (n, i) => setWeather(n, i);
-const skip = m => { st.s = (((st.s + m) % LEN) + LEN) % LEN; };
+const skip = m => { st.s = (((st.s + m) % LAP) + LAP) % LAP; };
 const setTarget = w => { st.target = Math.min(900, Math.max(0, w)); $('pwr').value = st.target; };
 addEventListener('keydown', e => {
   if (e.key === 'ArrowUp') setTarget(st.target + 10);
@@ -1972,6 +2011,7 @@ function tick() {
   const v = st.v, slope = pose.t.y > 0 ? pose.t.y : pose.t.y * 0.5, brake = v > 15 ? MASS * 0.5 * (v - 15) : 0;
   const force = st.power / Math.max(v, 2) - MASS * 9.81 * (slope + 0.004) - 0.5 * 1.2 * 0.32 * v * v - brake;
   st.v = Math.max(0.5, v + force / MASS * dt);
+  if (OPEN) st.v = Math.min(st.v, Math.sqrt(9 + 1.5 * toTurn(st.s)));   // brake for a U-turn: 11 km/h round it, easing off from about 60 m out
   if (SCENERY !== null) {
     st.v = v + (5 - v) * Math.min(1, dt);                 // a steady 18 km/h, whatever the gradient
     scene_t += dt;
@@ -1984,7 +2024,7 @@ function tick() {
       st.sampled = st.time; st.track.push([Date.now(), pose.p.x, pose.p.y, pose.p.z, st.dist, st.v, st.power]);
     }
   }
-  st.s = (st.s + st.v * dt) % LEN;
+  st.s = (st.s + st.v * dt) % LAP;
   grade += (pose.t.y * 100 - grade) * Math.min(1, dt * 2);
 
   // camera: follow the lane, look down the road, lean into bends, rock with the pedals

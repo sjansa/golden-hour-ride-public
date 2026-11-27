@@ -10,15 +10,17 @@
 // assembleCourse and the geometry helpers have no browser dependencies (tests run them in
 // Node); the downloads use fetch, and the terrain tiles need createImageBitmap.
 
-import { buildTerrain, DEM_UNIT } from '../core/build.js?v=1126.1752-0e9f295';
-import { Grid, localFrame, llToEnu, enuToLat, enuToLon } from '../core/terrain.js?v=1126.1752-0e9f295';
-import { in3dep, lidarHeights } from './lidar.js?v=1126.1752-0e9f295';
+import { buildTerrain, DEM_UNIT } from '../core/build.js?v=1126.1931-6182d8b';
+import { Grid, localFrame, llToEnu, enuToLat, enuToLon } from '../core/terrain.js?v=1126.1931-6182d8b';
+import { in3dep, lidarHeights } from './lidar.js?v=1126.1931-6182d8b';
+import { decodeTile, ringArea } from './mvt.js?v=1126.1931-6182d8b';
 
 export const PROFILES = {
   bike: { name: 'Roads and cycleways', url: 'https://routing.openstreetmap.de/routed-bike/route/v1/driving/' },
   foot: { name: 'Trails and paths', url: 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/' },
   car: { name: 'Main roads', url: 'https://routing.openstreetmap.de/routed-car/route/v1/driving/' },
 };
+const VECTOR_TILES = 'https://tiles.openfreemap.org/planet';   // OpenMapTiles schema, z14 at most
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
@@ -26,11 +28,11 @@ const OVERPASS = [
 ];
 export const STEP = 5;              // metres between road samples
 export const MARGIN = 1300;         // terrain beyond the road on every side, metres
-export const MAX_EXTENT = 16000;    // widest route, either way, metres
-const MAX_CELLS = 700;              // terrain mesh is at most this many cells a side
+export const MAX_EXTENT = 25000;    // widest route, either way, metres
+const MAX_CELLS = 1000;             // terrain mesh is at most this many cells a side
 export const CREDIT = 'Route © OpenStreetMap contributors. Heights: Mapzen/AWS Terrain Tiles.';
 export const LIDAR_CREDIT = ' Road heights: USGS 3D Elevation Program 1 m lidar.';
-export const OSM_CREDIT = 'Buildings, woods and hedges © OpenStreetMap contributors.';
+export const OSM_CREDIT = 'Buildings, woods and hedges © OpenStreetMap contributors, via OpenFreeMap.';
 
 // ------------------------------------------------------------------ routing
 
@@ -63,6 +65,31 @@ export function hav(a, b) {
   return 2 * 6371000 * Math.asin(Math.sqrt(Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2));
 }
 export const lineLength = pts => pts.reduce((s, p, i) => (i ? s + hav(pts[i - 1], p) : 0), 0);
+
+/**
+ * Whether the way back retraces the way out (most of its points within 20 m of it): then the
+ * ride is out and back, turning round at the last point and again at the start.
+ */
+export function retraces(out, back) {
+  if (out.length < 2 || back.length < 2) return false;
+  const cos = Math.cos(out[0][0] * Math.PI / 180), xy = p => [p[1] * 111320 * cos, p[0] * 110540];
+  const H = 50, hash = new Map(), key = (i, j) => `${i},${j}`;
+  for (let k = 1; k < out.length; k++) {                // out's segments, densified to 10 m
+    const a = xy(out[k - 1]), b = xy(out[k]), n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10));
+    for (let s = 0; s <= n; s++) {
+      const p = [a[0] + (b[0] - a[0]) * s / n, a[1] + (b[1] - a[1]) * s / n], kk = key(Math.floor(p[0] / H), Math.floor(p[1] / H));
+      (hash.get(kk) || hash.set(kk, []).get(kk)).push(p);
+    }
+  }
+  let near = 0;
+  for (const q of back) {
+    const p = xy(q), ci = Math.floor(p[0] / H), cj = Math.floor(p[1] / H);
+    let hit = false;
+    for (let di = -1; di <= 1 && !hit; di++) for (let dj = -1; dj <= 1 && !hit; dj++) for (const o of hash.get(key(ci + di, cj + dj)) || []) if (Math.hypot(o[0] - p[0], o[1] - p[1]) < 20) { hit = true; break; }
+    if (hit) near++;
+  }
+  return near >= 0.85 * back.length;
+}
 
 /** Cut the short out-and-back spurs a router adds at waypoints (and loops under 600 m). */
 export function cutSpurs(ll) {
@@ -137,10 +164,11 @@ export function squareBbox(fr, size) {
 }
 
 /**
- * Put a course together. ll: the closed route, [[lat, lon]...]; elev(lat, lon): metres (NaN
- * where unknown); osm: an Overpass answer or null. Returns the course object the ride reads.
+ * Put a course together. ll: the closed route, [[lat, lon]...], or with open the way out only
+ * (the ride turns round at each end); elev(lat, lon): metres (NaN where unknown); osm: an
+ * Overpass answer or null. Returns the course object the ride reads.
  */
-export function assembleCourse({ name, ll, elev, osm = null, profile = 'bike', roadHts = null }) {
+export function assembleCourse({ name, ll, elev, osm = null, profile = 'bike', roadHts = null, open = false }) {
   const { fr, line, extent } = routeFrame(ll);
   if (extent > MAX_EXTENT) throw new Error(`The route spans ${(extent / 1000).toFixed(1)} km. Keep it within ${MAX_EXTENT / 1000} km either way.`);
   const { size, cells } = squareFor(extent), cell = size / cells, half = size / 2;
@@ -168,15 +196,18 @@ export function assembleCourse({ name, ll, elev, osm = null, profile = 'bike', r
   for (let i = 0; i < q.length; i++) q[i] = Math.round((grid[i] - lo) / (hi - lo) * 65535);
 
   const road = [];
-  for (let k = 0; k < line.length - 1; k += 3) road.push([+line[k][0].toFixed(2), +hts[k].toFixed(2), +(-line[k][1]).toFixed(2)]);
+  // a control point every 15 m; a loop leaves out its last (it is the start again), out and back keeps it
+  const last = open ? line.length - 1 : line.length - 2;
+  for (let k = 0; k <= last; k += 3) road.push([+line[k][0].toFixed(2), +hts[k].toFixed(2), +(-line[k][1]).toFixed(2)]);
+  if (open && (last % 3)) road.push([+line[last][0].toFixed(2), +hts[last].toFixed(2), +(-line[last][1]).toFixed(2)]);
   let climb = 0, steep = 0;
-  for (let k = 1; k < hts.length; k++) climb += Math.max(0, hts[k] - hts[k - 1]);
+  for (let k = 1; k < hts.length; k++) climb += Math.max(0, hts[k] - hts[k - 1]) + (open ? Math.max(0, hts[k - 1] - hts[k]) : 0);
   for (let k = 0; k + 4 < hts.length; k++) steep = Math.max(steep, Math.abs(hts[k + 4] - hts[k]) / (4 * STEP) * 100);
 
   const course = {
     name, size, cells, frame: [fr.lat0, fr.lon0], demMin: lo, demMax: hi, road, credit: CREDIT + (lidar ? LIDAR_CREDIT : ''), lidar,
-    dem: toB64(new Uint8Array(q.buffer)), profile,
-    km: +(line.length * STEP / 1000).toFixed(2), climb: Math.round(climb), steepest: +steep.toFixed(1),
+    dem: toB64(new Uint8Array(q.buffer)), profile, open,
+    km: +((open ? 2 : 1) * line.length * STEP / 1000).toFixed(2), climb: Math.round(climb), steepest: +steep.toFixed(1),
     start: ll[0], built: new Date().toISOString(),
   };
   course.osm = osm ? osmFeatures(osm, course, fr) : { buildings: [], trees: [], lines: [], woods: '', credit: '' };
@@ -186,38 +217,91 @@ export function assembleCourse({ name, ll, elev, osm = null, profile = 'bike', r
 // ------------------------------------------------------------------ OSM extras
 
 /**
- * Two Overpass queries, sent side by side: buildings, single trees, hedges and walls near the
- * road; and woodland in the square (whole outlines: a wood's edge can be pieced together from
- * many ways, and only whole rings can be filled).
+ * Overpass query for what the vector tiles leave out: single trees, hedges and walls near the
+ * road. Optional: the public Overpass servers are often slow or full.
  */
-export function overpassQueries(course, fr) {
+export function overpassQuery(course, fr) {
   const pts = [], road = course.road;
   for (let k = 0; k < road.length; k += 10) pts.push(road[k]);
   const lineArg = pts.map(([x, , z]) => `${enuToLat(fr, x, -z).toFixed(5)},${enuToLon(fr, x, -z).toFixed(5)}`).join(',');
-  const b = squareBbox(fr, course.size), bb = `(${b[1]},${b[0]},${b[3]},${b[2]})`;
-  return [
-    '[out:json][timeout:90];('
-      + `way["building"](around:700,${lineArg});`
-      + `node["natural"="tree"](around:400,${lineArg});`
-      + `way["barrier"~"^(hedge|wall|retaining_wall)$"](around:400,${lineArg});`
-      + ');out geom;',
-    '[out:json][timeout:90];('
-      + `way["natural"="wood"]${bb};way["landuse"="forest"]${bb};relation["natural"="wood"]${bb};relation["landuse"="forest"]${bb};`
-      + ');out geom;',
-  ];
+  return '[out:json][timeout:40];('
+    + `node["natural"="tree"](around:400,${lineArg});`
+    + `way["barrier"~"^(hedge|wall|retaining_wall)$"](around:400,${lineArg});`
+    + ');out geom;';
 }
 
-export async function fetchOverpass(query, signal, what = 'buildings and woods') {
+const TZ = 14;
+/** z14 tiles of the square within 2 km of the road: [x, y]. */
+export function vectorTilesFor(course, fr) {
+  const n = 2 ** TZ, out = new Map();
+  const tile = (lat, lon) => { const s = Math.sin(lat * Math.PI / 180); return [Math.floor((lon + 180) / 360 * n), Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n)]; };
+  const half = course.size / 2, R = 2000;
+  for (let k = 0; k < course.road.length; k += 7) {          // every ~100 m along the road
+    const [x, , z] = course.road[k];
+    const e0 = Math.max(-half, x - R), e1 = Math.min(half, x + R), n0 = Math.max(-half, -z - R), n1 = Math.min(half, -z + R);
+    const [ax, ay] = tile(enuToLat(fr, e0, n1), enuToLon(fr, e0, n1)), [bx, by] = tile(enuToLat(fr, e1, n0), enuToLon(fr, e1, n0));
+    for (let ty = ay; ty <= by; ty++) for (let tx = ax; tx <= bx; tx++) out.set(`${tx}/${ty}`, [tx, ty]);
+  }
+  return [...out.values()];
+}
+
+/**
+ * Buildings and woodland from OpenStreetMap vector tiles (OpenFreeMap: a CDN, quick and
+ * dependable), as Overpass-style elements for osmFeatures.
+ */
+export async function fetchVectorElements(course, fr, progress = () => {}, signal) {
+  const tj = await (await fetch(VECTOR_TILES, { signal })).json();
+  const url = tj.tiles[0], list = vectorTilesFor(course, fr), n = 2 ** TZ, elements = [];
+  let next = 0, done = 0, failed = 0, id = 0;
+  const toLL = (tx, ty, ext) => ([px, py]) => {
+    const y = (ty + py / ext) / n, lon = (tx + px / ext) / n * 360 - 180;
+    return { lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI, lon };
+  };
+  const worker = async () => {
+    while (next < list.length) {
+      const [tx, ty] = list[next++];
+      let buf = null;
+      for (let attempt = 0; attempt < 3 && !buf; attempt++) {
+        try {
+          const r = await fetch(url.replace('{z}', TZ).replace('{x}', tx).replace('{y}', ty), { signal });
+          if (r.ok) buf = new Uint8Array(await r.arrayBuffer()); else if (r.status === 404) break;
+        } catch (e) { if (signal?.aborted) throw e; }
+      }
+      if (buf) {
+        const d = decodeTile(buf, ['building', 'landcover']);
+        for (const f of d.building?.features || []) {
+          if (f.type !== 3) continue;
+          const ll = toLL(tx, ty, d.building.extent);
+          for (const ring of f.rings) if (ring.length >= 4 && ringArea(ring) > 0) {
+            elements.push({ type: 'way', id: `b${++id}`, tags: { building: 'yes', height: f.props.render_height }, geometry: ring.map(ll) });
+          }
+        }
+        for (const f of d.landcover?.features || []) {
+          if (f.type !== 3 || f.props.class !== 'wood') continue;
+          const ll = toLL(tx, ty, d.landcover.extent);
+          const members = f.rings.filter(r => r.length >= 4).map(r => ({ type: 'way', role: ringArea(r) > 0 ? 'outer' : 'inner', geometry: r.map(ll) }));
+          elements.push({ type: 'relation', id: `w${++id}`, tags: { natural: 'wood' }, members });
+        }
+      } else failed++;
+      progress(++done / list.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  if (failed > list.length * 0.3) throw new Error('Could not download the buildings and woods map.');
+  return elements;
+}
+
+export async function fetchOverpass(query, signal, what = 'trees and hedges') {
   let last = 'no answer';
   for (const url of OVERPASS) {
     try {
       // the public servers can take most of a minute when busy, or sit on a request for good:
-      // give each one 90 s, then try the next
-      const wait = AbortSignal.timeout(90000), both = signal ? AbortSignal.any([signal, wait]) : wait;
+      // give each one 30 s, then try the next
+      const wait = AbortSignal.timeout(30000), both = signal ? AbortSignal.any([signal, wait]) : wait;
       const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: both });
       if (r.ok) { const j = await r.json(); if (Array.isArray(j.elements)) return j; last = 'unreadable answer'; }
       else last = `status ${r.status}`;
-    } catch (e) { if (signal?.aborted) throw e; last = e.name === 'TimeoutError' ? 'no answer in 90 s' : e.message; }
+    } catch (e) { if (signal?.aborted) throw e; last = e.name === 'TimeoutError' ? 'no answer in 30 s' : e.message; }
   }
   throw new Error(`Could not download ${what} (${last}).`);
 }
@@ -368,7 +452,10 @@ export function osmFeatures(data, course, fr) {
  * progress(fraction, message). Resolves to the course object.
  */
 export async function buildCourse({ name, legs, profile }, progress = () => {}, signal) {
-  const ll = cutSpurs(joinLegs(legs));
+  // out and back when the way back retraces the way out: only the way out is built
+  const out = legs.filter(l => !l.back), back = legs.filter(l => l.back);
+  const open = back.length > 0 && retraces(joinLegs(out), joinLegs(back));
+  const ll = cutSpurs(joinLegs(open ? out : legs));
   if (ll.length < 3 || lineLength(ll) < 500) throw new Error('The route is too short: make it at least half a kilometre.');
   const { fr, extent } = routeFrame(ll);
   if (extent > MAX_EXTENT) throw new Error(`The route spans ${(extent / 1000).toFixed(1)} km. Keep it within ${MAX_EXTENT / 1000} km either way.`);
@@ -376,7 +463,9 @@ export async function buildCourse({ name, legs, profile }, progress = () => {}, 
   // in the US the road gets 1 m lidar, which takes the middle of the bar
   const us = in3dep(fr.lat0, fr.lon0), tEnd = us ? 0.5 : 0.85;
   // the coarse grid Ridgeline also builds is kept tiny
-  const t = await buildTerrain({ bbox, fineRes: 10, coarseRes: 2000, marginKm: 0 }, (f, msg) => progress(tEnd * f, msg), signal);
+  // heights at the mesh's own spacing, 10 to 20 m (a big square at 10 m is a lot of tiles for a phone)
+  const fineRes = Math.min(20, Math.max(10, squareFor(extent).cell));
+  const t = await buildTerrain({ bbox, fineRes, coarseRes: 2000, marginKm: 0 }, (f, msg) => progress(tEnd * f, msg), signal);
   const g = new Grid({ west: t.fine[0], south: t.fine[1], east: t.fine[2], north: t.fine[3], cols: t.fineGrid.cols, rows: t.fineGrid.rows }, t.fineGrid.data, DEM_UNIT);
   // build.js keeps heights as Uint16 quarter metres, so ground below sea level reads as 0
   const elev = (lat, lon) => g.sample(lon, lat);
@@ -388,19 +477,28 @@ export async function buildCourse({ name, legs, profile }, progress = () => {}, 
     } catch (e) { if (signal?.aborted || e?.name === 'AbortError') throw e; }    // the 10 m terrain will do
   }
   progress(0.87, 'Shaping the road…');
-  const course = assembleCourse({ name, ll, elev, profile, roadHts });
+  const course = assembleCourse({ name, ll, elev, profile, roadHts, open });
   course.lidarCover = Math.round(cover * 100);
-  progress(0.9, 'Downloading buildings and woods…');
-  // either half can fail on its own; the ride still works with bare fields
-  const [nearQ, woodQ] = overpassQueries(course, fr);
-  const got = await Promise.allSettled([fetchOverpass(nearQ, signal, 'buildings, trees and hedges'), fetchOverpass(woodQ, signal, 'woodland')]);
+  progress(0.88, 'Downloading buildings and woods…');
+  // Buildings and woods from the vector tiles; single trees and hedges from Overpass alongside,
+  // given 20 s in all (they are a nice extra, and the public servers are often full)
+  const budget = AbortSignal.timeout(20000), extraSignal = signal ? AbortSignal.any([signal, budget]) : budget;
+  const extras = fetchOverpass(overpassQuery(course, fr), extraSignal).then(j => j.elements, () => null);
+  const elements = [];
+  try {
+    elements.push(...await fetchVectorElements(course, fr, f => progress(0.88 + 0.08 * f, 'Downloading buildings and woods…'), signal));
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    course.osmNote = e.message;
+  }
+  progress(0.96, 'Adding single trees and hedges…');
+  const more = await extras;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const elements = got.flatMap(r => (r.status === 'fulfilled' ? r.value.elements : []));
-  const notes = got.filter(r => r.status === 'rejected').map(r => r.reason.message);
-  if (notes.length) course.osmNote = notes.join(' ');
+  if (more) elements.push(...more);
   if (elements.length) {
-    progress(0.97, 'Placing buildings and woods…');
+    progress(0.98, 'Placing buildings and woods…');
     course.osm = osmFeatures({ elements }, course, fr);
+    if (!more) course.osmNote = `${course.osmNote ? course.osmNote + ' ' : ''}Single trees and hedges were left out: the map server was busy.`;
   }
   progress(1, 'Done');
   return course;

@@ -24,7 +24,7 @@ async function tx(stores, mode, fn) {
 }
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const summary = (id, c) => ({ id, name: c.name, km: c.km, climb: c.climb, steepest: c.steepest, built: c.built, start: c.start, profile: c.profile, waypoints: c.waypoints || null });
+const summary = (id, c) => ({ id, name: c.name, km: c.km, climb: c.climb, steepest: c.steepest, built: c.built, start: c.start, profile: c.profile, open: !!c.open, waypoints: c.waypoints || null });
 
 /** Summaries of every saved course, newest first. */
 export async function listCourses() {
