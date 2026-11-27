@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Make a course · Golden Hour Ride</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0a09; overflow: hidden; }
+  body { font: 500 14px/1.3 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; }
+  #map { position: fixed; inset: 0; }
+  button, input, select { font: inherit; }
+  .chip { color: #fff; background: rgba(20,16,12,.72); border: 1px solid rgba(255,255,255,.35); border-radius: 999px;
+    padding: 8px 14px; cursor: pointer; backdrop-filter: blur(6px); white-space: nowrap; font-size: 12px; letter-spacing: .04em; }
+  .chip:hover { background: rgba(20,16,12,.9); }
+  .chip:disabled { opacity: .45; cursor: default; }
+  .chip.go { background: #ffcf8f; color: #1a1208; border-color: #ffcf8f; font-weight: 600; }
+  #top { position: fixed; top: max(14px, env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; gap: 8px; z-index: 500; pointer-events: none; }
+  #top > * { pointer-events: auto; }
+  #find { flex: 1; max-width: 340px; display: flex; }
+  #find input { flex: 1; min-width: 0; color: #fff; background: rgba(20,16,12,.72); border: 1px solid rgba(255,255,255,.35); border-radius: 999px;
+    padding: 8px 14px; font-size: 13px; backdrop-filter: blur(6px); }
+  #find input::placeholder { color: rgba(255,255,255,.6); }
+  #hint { position: fixed; top: calc(max(14px, env(safe-area-inset-top)) + 46px); left: 50%; transform: translateX(-50%); z-index: 500;
+    background: rgba(20,16,12,.8); border-radius: 999px; padding: 7px 14px; font-size: 12px; pointer-events: none; max-width: calc(100vw - 40px); text-align: center; }
+  #hint:empty { display: none; }
+  #hint.err { background: #7a2a1d; }
+  #bar { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 8px; z-index: 500; flex-wrap: wrap; padding: 0 12px; }
+  #dist { font-variant-numeric: tabular-nums; cursor: pointer; }
+  #sheet { position: fixed; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 520px; z-index: 900; box-sizing: border-box;
+    background: rgba(24,20,16,.96); border-radius: 28px 28px 0 0; display: flex; flex-direction: column; box-shadow: 0 -8px 30px rgba(0,0,0,.45); }
+  #sheet[hidden] { display: none; }
+  #sheet .body { overflow: auto; padding: 4px 20px calc(20px + env(safe-area-inset-bottom)); }
+  #opener { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 120px; height: 14px; z-index: 600; border: 0; background: none; padding: 0; cursor: grab; touch-action: none; display: grid; place-items: center; }
+  #opener .grabber { background: rgba(255,255,255,.75); }
+  h2 { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; opacity: .7; margin: 18px 0 8px; font-weight: 600; }
+  h2:first-child { margin-top: 4px; }
+  #name { width: 100%; box-sizing: border-box; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.25); border-radius: 10px; padding: 9px 12px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .seg button.on { background: rgba(255,255,255,.3); border-color: #fff; }
+  p.note { font-size: 12px; opacity: .75; margin: 8px 0 0; }
+  #prog { height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); overflow: hidden; margin-top: 10px; }
+  #prog i { display: block; height: 100%; width: 0; background: #ffcf8f; transition: width .2s; }
+  #progmsg { font-size: 12px; opacity: .8; margin-top: 6px; min-height: 1.2em; }
+  .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  #saved { list-style: none; margin: 0; padding: 0; }
+  #saved li { padding: 10px 0; border-top: 1px solid rgba(255,255,255,.12); }
+  #saved .t { display: flex; justify-content: space-between; gap: 10px; }
+  #saved .t b { font-weight: 600; }
+  #saved .m { font-size: 12px; opacity: .7; }
+  #saved .acts { margin-top: 8px; }
+  #saved .chip { padding: 5px 11px; font-size: 11px; }
+  .wp { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid #e2773a; box-sizing: border-box; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  .wp.start { background: #e2773a; border-color: #fff; width: 18px; height: 18px; }
+  .leaflet-container { background: #2b2722; font: inherit; }
+  .leaflet-control-attribution { font-size: 10px; }
+  .leaflet-bottom.leaflet-right { margin-bottom: 52px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="top">
+  <a class="chip" href="index.html" title="Back to the ride">‹ Ride</a>
+  <form id="find" role="search"><input id="q" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></form>
+  <button class="chip" id="layer" title="Change the map">Map</button>
+</div>
+<div id="hint"></div>
+<div id="bar">
+  <button class="chip" id="undo" disabled>Undo</button>
+  <button class="chip" id="dist" title="Course details">No route yet</button>
+  <button class="chip go" id="buildbtn" disabled>Build ride</button>
+</div>
+<button id="opener" aria-label="Show course details and saved courses"><span class="grabber"></span></button>
+<div id="sheet" hidden>
+  <button id="grip" aria-label="Close"><span class="grabber"></span></button>
+  <div class="body">
+    <h2>Course</h2>
+    <input id="name" type="text" placeholder="Name this course" aria-label="Course name" maxlength="60">
+    <h2>Follow</h2>
+    <div class="seg" id="profiles"></div>
+    <p class="note">The ride is a loop: the dashed line takes you back to the start. Add points to shape it.</p>
+    <p class="note" id="lidarnote"></p>
+    <div class="acts">
+      <button class="chip go" id="build2" disabled>Build ride</button>
+      <button class="chip" id="clear" disabled>Clear route</button>
+    </div>
+    <div id="progwrap" hidden><div id="prog"><i></i></div><div id="progmsg"></div></div>
+    <h2>Your courses</h2>
+    <ul id="saved"></ul>
+    <p class="note" id="nosaved">Courses you build are kept in this browser.</p>
+    <div class="acts">
+      <label class="chip" for="importfile">Open a course file</label>
+      <input type="file" id="importfile" accept=".json,application/json" hidden>
+    </div>
+    <p class="note" id="credits"></p>
+  </div>
+</div>
+<script type="module" src="js/builder.js?v=1126.1732-cebe99c"></script>
+</body>
+</html>
