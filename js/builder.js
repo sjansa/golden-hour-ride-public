@@ -2,11 +2,11 @@
 // Tap the map to add points; the route follows roads or trails between them and always
 // closes back to the start (dashed). Drag a point to move it, tap it to remove it.
 
-import { PROFILES, routeLeg, buildCourse, joinLegs, MAX_EXTENT } from './course.js?v=1126.1732-cebe99c';
-import { in3dep, lidarEstimate } from './lidar.js?v=1126.1732-cebe99c';
-import { listCourses, getCourse, saveCourse, deleteCourse, newId } from './store.js?v=1126.1732-cebe99c';
-import { Drawer } from '../core/drawer.js?v=1126.1732-cebe99c';
-import { ask } from '../core/ask.js?v=1126.1732-cebe99c';
+import { PROFILES, routeLeg, buildCourse, joinLegs, MAX_EXTENT } from './course.js?v=1126.1752-0e9f295';
+import { in3dep, lidarEstimate } from './lidar.js?v=1126.1752-0e9f295';
+import { listCourses, getCourse, saveCourse, deleteCourse, newId } from './store.js?v=1126.1752-0e9f295';
+import { Drawer } from '../core/drawer.js?v=1126.1752-0e9f295';
+import { ask } from '../core/ask.js?v=1126.1752-0e9f295';
 
 const $ = id => document.getElementById(id);
 const L = window.L;
@@ -179,7 +179,7 @@ async function build() {
       + (course.lidar ? `, road heights from 1 m lidar (${course.lidarCover} % of the road). ` : '. '));
     const a = document.createElement('a'); a.href = rideUrl(id); a.className = 'chip go'; a.textContent = 'Ride it ›'; a.style.textDecoration = 'none';
     msg.append(a);
-    if (course.osmNote) msg.append(` (${course.osmNote} The ride has open fields instead.)`);
+    if (course.osmNote) msg.append(` (${course.osmNote} Build again later to add them.)`);
     showSaved();
   } catch (e) {
     msg.textContent = e.message || String(e);

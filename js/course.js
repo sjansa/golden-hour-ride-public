@@ -10,9 +10,9 @@
 // assembleCourse and the geometry helpers have no browser dependencies (tests run them in
 // Node); the downloads use fetch, and the terrain tiles need createImageBitmap.
 
-import { buildTerrain, DEM_UNIT } from '../core/build.js?v=1126.1732-cebe99c';
-import { Grid, localFrame, llToEnu, enuToLat, enuToLon } from '../core/terrain.js?v=1126.1732-cebe99c';
-import { in3dep, lidarHeights } from './lidar.js?v=1126.1732-cebe99c';
+import { buildTerrain, DEM_UNIT } from '../core/build.js?v=1126.1752-0e9f295';
+import { Grid, localFrame, llToEnu, enuToLat, enuToLon } from '../core/terrain.js?v=1126.1752-0e9f295';
+import { in3dep, lidarHeights } from './lidar.js?v=1126.1752-0e9f295';
 
 export const PROFILES = {
   bike: { name: 'Roads and cycleways', url: 'https://routing.openstreetmap.de/routed-bike/route/v1/driving/' },
@@ -185,30 +185,41 @@ export function assembleCourse({ name, ll, elev, osm = null, profile = 'bike', r
 
 // ------------------------------------------------------------------ OSM extras
 
-/** Overpass query: buildings near the road, single trees, hedges and walls, woodland in the square. */
-export function overpassQuery(course, fr) {
+/**
+ * Two Overpass queries, sent side by side: buildings, single trees, hedges and walls near the
+ * road; and woodland in the square (whole outlines: a wood's edge can be pieced together from
+ * many ways, and only whole rings can be filled).
+ */
+export function overpassQueries(course, fr) {
   const pts = [], road = course.road;
   for (let k = 0; k < road.length; k += 10) pts.push(road[k]);
   const lineArg = pts.map(([x, , z]) => `${enuToLat(fr, x, -z).toFixed(5)},${enuToLon(fr, x, -z).toFixed(5)}`).join(',');
   const b = squareBbox(fr, course.size), bb = `(${b[1]},${b[0]},${b[3]},${b[2]})`;
-  return '[out:json][timeout:120];('
-    + `way["building"](around:700,${lineArg});`
-    + `node["natural"="tree"](around:400,${lineArg});`
-    + `way["barrier"~"^(hedge|wall|retaining_wall)$"](around:400,${lineArg});`
-    + `way["natural"="wood"]${bb};way["landuse"="forest"]${bb};relation["natural"="wood"]${bb};relation["landuse"="forest"]${bb};`
-    + ');out geom;';
+  return [
+    '[out:json][timeout:90];('
+      + `way["building"](around:700,${lineArg});`
+      + `node["natural"="tree"](around:400,${lineArg});`
+      + `way["barrier"~"^(hedge|wall|retaining_wall)$"](around:400,${lineArg});`
+      + ');out geom;',
+    '[out:json][timeout:90];('
+      + `way["natural"="wood"]${bb};way["landuse"="forest"]${bb};relation["natural"="wood"]${bb};relation["landuse"="forest"]${bb};`
+      + ');out geom;',
+  ];
 }
 
-export async function fetchOverpass(query, signal) {
+export async function fetchOverpass(query, signal, what = 'buildings and woods') {
   let last = 'no answer';
-  for (const url of [...OVERPASS, OVERPASS[0]]) {
+  for (const url of OVERPASS) {
     try {
-      const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal });
+      // the public servers can take most of a minute when busy, or sit on a request for good:
+      // give each one 90 s, then try the next
+      const wait = AbortSignal.timeout(90000), both = signal ? AbortSignal.any([signal, wait]) : wait;
+      const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: both });
       if (r.ok) { const j = await r.json(); if (Array.isArray(j.elements)) return j; last = 'unreadable answer'; }
       else last = `status ${r.status}`;
-    } catch (e) { if (signal?.aborted) throw e; last = e.message; }
+    } catch (e) { if (signal?.aborted) throw e; last = e.name === 'TimeoutError' ? 'no answer in 90 s' : e.message; }
   }
-  throw new Error(`Could not download buildings and woods (${last}).`);
+  throw new Error(`Could not download ${what} (${last}).`);
 }
 
 function bestBox(pts) {                  // smallest rectangle around a footprint, trying each wall's direction
@@ -235,6 +246,30 @@ function buildingHeight(t) {
   if (t.building === 'church' || t.amenity === 'place_of_worship') return 13;
   if (['garage', 'garages', 'shed', 'hut', 'carport', 'roof', 'greenhouse'].includes(t.building)) return 2.6;
   return 5.6;
+}
+
+/**
+ * A multipolygon's rings from its member ways: ways that share end points are chained until
+ * they close. Pieces that never close (cut off by the edge of the download) are closed straight.
+ */
+export function joinRings(ways) {
+  const key = p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`, rings = [];
+  const left = ways.filter(w => w.length >= 2).map(w => [...w]);
+  while (left.length) {
+    let cur = left.pop();
+    for (let grew = true; grew && key(cur[0]) !== key(cur.at(-1));) {
+      grew = false;
+      for (let i = 0; i < left.length; i++) {
+        const w = left[i], end = key(cur.at(-1));
+        if (key(w[0]) === end) cur = cur.concat(w.slice(1));
+        else if (key(w.at(-1)) === end) cur = cur.concat([...w].reverse().slice(1));
+        else continue;
+        left.splice(i, 1); grew = true; break;
+      }
+    }
+    if (cur.length >= 3) rings.push(cur);
+  }
+  return rings;
 }
 
 /** Overpass elements to the ride's buildings, trees, hedge and wall pieces and woodland mask. */
@@ -295,7 +330,9 @@ export function osmFeatures(data, course, fr) {
         }
       }
     } else if (e.type === 'relation' && (t.natural === 'wood' || t.landuse === 'forest')) {
-      for (const m of e.members || []) if (m.type === 'way' && m.geometry?.length >= 3) (m.role === 'inner' ? holes : woods).push(ring(m.geometry));
+      const outer = [], inner = [];
+      for (const m of e.members || []) if (m.type === 'way' && m.geometry?.length >= 2) (m.role === 'inner' ? inner : outer).push(ring(m.geometry));
+      woods.push(...joinRings(outer)); holes.push(...joinRings(inner));
     }
   }
 
@@ -354,13 +391,16 @@ export async function buildCourse({ name, legs, profile }, progress = () => {}, 
   const course = assembleCourse({ name, ll, elev, profile, roadHts });
   course.lidarCover = Math.round(cover * 100);
   progress(0.9, 'Downloading buildings and woods…');
-  try {
-    const osm = await fetchOverpass(overpassQuery(course, fr), signal);
+  // either half can fail on its own; the ride still works with bare fields
+  const [nearQ, woodQ] = overpassQueries(course, fr);
+  const got = await Promise.allSettled([fetchOverpass(nearQ, signal, 'buildings, trees and hedges'), fetchOverpass(woodQ, signal, 'woodland')]);
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const elements = got.flatMap(r => (r.status === 'fulfilled' ? r.value.elements : []));
+  const notes = got.filter(r => r.status === 'rejected').map(r => r.reason.message);
+  if (notes.length) course.osmNote = notes.join(' ');
+  if (elements.length) {
     progress(0.97, 'Placing buildings and woods…');
-    course.osm = osmFeatures(osm, course, fr);
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    course.osmNote = e.message;                      // the ride still works with bare fields
+    course.osm = osmFeatures({ elements }, course, fr);
   }
   progress(1, 'Done');
   return course;
